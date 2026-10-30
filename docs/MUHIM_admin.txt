@@ -1,0 +1,16 @@
+EMAN KALIT — FAQAT SIZ (ADMIN) UCHUN
+===================================
+!!! BU PAPKANI MIJOZGA BERMANG !!!   data\vault.bin — barcha oylik kodlar (parolingiz bilan shifrlangan).
+
+HAR OY
+  EmanKalit.exe → parol → joriy oy kodi → mijoz to'lov qiladi → AnyDesk → Eman Studio → "🔑 Litsenziya" → kod.
+  Bitta kod Eman Studio, Eman AutoSync va GibLabPP da ishlaydi (biriga kiritilsa, qolganlari ham taniydi).
+
+DASTURNI YANGILASH
+  1. Eman Kalit → "⬆ Kodlarni Eman Studio'ga yozish" → D:\document\eman_studio
+  2. D:\document\eman_studio\EXE_yaratish.bat → dist\EmanStudio.exe → mijozlarga.
+  Vault ni QAYTA YARATMANG — aks holda eski mijozlar yangi kodlarni qabul qilmaydi.
+
+ZAXIRA
+  "💾 Zaxira nusxa" bilan data papkasini fleshkaga saqlang. vault.bin yoki parol yo'qolsa — kodlarni tiklab bo'lmaydi.
+  Manba kodlar zaxirasi: D:\document\_zaxira\

@@ -1,0 +1,55 @@
+EMAN STUDIO — FOYDALANISH QO'LLANMASI
+=====================================
+CRM'dan fayl yuklash + Stanokka fayl jo'natish + Telegram bot
+© 2026 ziyoxoja-06
+
+1. O'RNATISH
+   - EmanStudio.exe ni doimiy papkaga qo'ying (masalan D:\EmanStudio\). Python kerak emas.
+   - Google Chrome yoki Microsoft Edge o'rnatilgan bo'lsin (stanokka jo'natish uchun).
+   - GibLabLocal ishlab tursin (http://127.0.0.1:8081).
+   - Eski Eman AutoSync sozlamalari va litsenziyasi birinchi ochilishda avtomatik ko'chadi.
+
+2. BIRINCHI OCHILISH
+   - Bosh admin akkauntini yarating (login va parol). Uni unutmang.
+   - Litsenziya: yuqoridagi "🔑 Litsenziya" → administrator bergan 8 xonali kod.
+
+3. SOZLAMALAR (faqat admin)
+   - Sozlamalar: CRM login/paroli, GibLab manzili va loyihalar papkasi (D:\GibLabLocal\projects).
+   - Stanoklar → "Yangi stanok":
+       Nomi            — masalan "Sverleniya" (Telegramda tugma bo'ladi)
+       CRM'dan yuklash — solishtiriladigan papka, yuklanadigan papka (GibLab loyihalar papkasi ichida),
+                         yuklanmaydigan statuslar, kerakli kategoriyalar (Сверление, Фрезеровка...), fayl nomi
+       Stanokka        — GibLab stanok nomi (EXCITECH, CENTATEQ_310 ...), natija papkasi (\\kroy-chil\EXITECH),
+                         "mavjud fayllar ustidan yozish"
+
+4. ISHLATISH (Boshqaruv)
+   - Stanoklarni belgilang va tanlang:
+       ▶ To'liq zanjir           — CRM'dan yuklaydi va darhol stanokka jo'natadi
+       📥 Faqat CRM'dan yuklash
+       🛠 Faqat stanokka jo'natish — shu dastur yuklagan, hali jo'natilmagan fayllar
+       📂 Fayllarni tanlab jo'natish — istalgan .project (bitta stanok tanlanadi)
+       🔍 Tekshirish              — hech narsa yuklamay, nima yuklanishini ko'rsatadi
+   - Avto rejim: oraliq (daqiqa) → "Avto rejimni yoqish". 0 — bir marta ishlab to'xtaydi.
+   - Ishlar navbat bilan bajariladi; "To'xtatish" joriy ishni to'xtatadi.
+   - Birinchi sinovda Sozlamalar → "GibLab brauzer oynasini ko'rsatish" ni yoqib jarayonni kuzating.
+
+5. TARIX
+   - CRM'dan yuklangan fayllar / Stanokka jo'natilgan fayllar / Barcha amallar.
+   - Sana, stanok, holat, ID bo'yicha filtr; "Excel'ga saqlash".
+
+6. FOYDALANUVCHILAR (admin)
+   - Yangi foydalanuvchi, parolni yangilash, bloklash. Oddiy foydalanuvchi faqat Boshqaruv va Tarixni ko'radi.
+   - Har kim o'z parolini yuqoridagi ismi ustiga bosib o'zgartiradi.
+   - "🔒 Bloklash" — ekranni yopadi, ishlar (avto, bot) davom etadi; parol bilan ochiladi.
+
+7. TELEGRAM BOT
+   - @BotFather → /newbot → tokenni Sozlamalar → Telegram bot ga kiriting, "Botni yoqish" → Saqlash.
+   - Botga /start → dasturdagi login/parol. Stanok tugmasi → buyurtma ID → fayl stanokka tushadi, xabar keladi.
+   - Stanokda fayl bo'lsa bot "Ustidan yozilsinmi?" deb so'raydi.
+   - Admin botda: "👥 Foydalanuvchilar" (parol, bloklash), "➕ Foydalanuvchi qo'shish".
+   - Bot faqat kompyuter va Eman Studio ochiq turganda ishlaydi.
+
+8. LITSENZIYA
+   - Oy tugashiga 3 kun qolganda sariq ogohlantirish; yangi oyning 3-kunigacha ishlaydi, keyin to'xtaydi.
+   - Kodni administrator AnyDesk orqali kiritib beradi. 5 xato kod — 10 daqiqa blok.
+   - Kompyuter sanasini orqaga surmang.
