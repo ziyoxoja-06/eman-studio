@@ -163,14 +163,14 @@ class JobRunner:
         s = self.settings
         return CrmYuklash(s.get("crm_username"), s.get("crm_password"), int(s.get("crm_max_pages") or 3), db=self.db,
                           log=self._log, on_result=lambda r: self.emit("crm_result", r),
-                          should_stop=self.stop_flag.is_set, source=job.source, job_id=job.id)
+                          should_stop=self.stop_flag.is_set, source=job.source, job_id=job.id, user=job.user)
 
     def _pp(self, job: Job) -> StanokJonatish:
         s = self.settings
         return StanokJonatish(s.get("giblab_url"), s.get("giblab_projects_root"), db=self.db,
                               show_browser=bool(s.get("pp_show_browser")), timeout_sec=int(s.get("pp_timeout_sec") or 90),
                               log=self._log, on_result=lambda r: self.emit("pp_result", r),
-                              should_stop=self.stop_flag.is_set, source=job.source, job_id=job.id)
+                              should_stop=self.stop_flag.is_set, source=job.source, job_id=job.id, user=job.user)
 
     def _execute(self, job: Job) -> str:
         st = self.license_status()

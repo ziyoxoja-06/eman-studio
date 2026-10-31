@@ -41,6 +41,8 @@ class Tg:
     deleted: list = []
     lock = threading.Lock()
     next_id = 1
+    polling = 0        # bir vaqtdagi getUpdates so'rovlari (haqiqiy Telegram kabi 2-si "Conflict")
+    conflicts = 0
 
 
 class FakeTelegram(BaseHTTPRequestHandler):
@@ -54,6 +56,20 @@ class FakeTelegram(BaseHTTPRequestHandler):
         if method == "getMe":
             result = {"id": 1, "username": "eman_test_bot"}
         elif method == "getUpdates":
+            with Tg.lock:
+                Tg.polling += 1
+                clash = Tg.polling > 1
+                if clash:
+                    Tg.conflicts += 1
+            if clash:
+                with Tg.lock:
+                    Tg.polling -= 1
+                data = json.dumps({"ok": False, "error_code": 409,
+                                   "description": "Conflict: terminated by other getUpdates request"}).encode()
+                self.send_response(409)
+                self.end_headers()
+                self.wfile.write(data)
+                return
             t = time.time()
             while time.time() - t < 0.5:
                 with Tg.lock:
@@ -62,6 +78,8 @@ class FakeTelegram(BaseHTTPRequestHandler):
                     break
                 time.sleep(0.05)
             result = pending
+            with Tg.lock:
+                Tg.polling -= 1
         elif method == "sendMessage":
             with Tg.lock:
                 Tg.sent.append(body)
@@ -132,7 +150,7 @@ class FakeCrm(BaseHTTPRequestHandler):
         if p.startswith("/orders/view"):
             oid = p.split("id=")[1]
             return self._send(f'<a href="/uploads/{oid}.project">{oid}.project</a>')
-        return self._send(b"P")
+        return self._send(b'<?xml version="1.0" encoding="UTF-8"?><project><good typeId="product" id="1" name="Kuxnya_1"/></project>')
 
     def do_POST(self):
         self.rfile.read(int(self.headers["Content-Length"]))
@@ -169,6 +187,8 @@ def main():
     print("Kirish")
     ALI, BOSS = 111, 222
     push(ALI, "/start")
+    wait_msg(ALI, "Choose language")
+    push(ALI, callback="lang:uz")
     wait_msg(ALI, "loginni yozing")
     push(ALI, "ali")
     wait_msg(ALI, "Parolni yozing")
@@ -177,8 +197,9 @@ def main():
     check(bad in Tg.deleted, "parol yozilgan xabar chatdan o'chirildi")
     push(ALI, "ali")
     wait_msg(ALI, "Parolni yozing")
-    push(ALI, "ali12345")
+    push(ALI, "Ali12345")              # telefon birinchi harfni katta qildi
     menu = wait_msg(ALI, "Xush kelibsiz")
+    check(True, "telefon katta qilgan birinchi harf bilan ham kirdi (Ali12345 → ali12345)")
     kb = keyboard_texts(menu)
     check(users.by_login("ali").telegram_id == ALI, "Telegram akkauntga bog'landi")
     check("Raskroy" in kb and "Faqat CRM" not in kb, "menyuda faqat stanokka jo'natish sozlangan stanoklar")
@@ -234,11 +255,18 @@ def main():
     check(users.authenticate("ali", "ali-yangi1").login == "ali", "o'z parolini bot orqali o'zgartirdi")
 
     push(BOSS, "/start")
-    wait_msg(BOSS, "loginni")
+    wait_msg(BOSS, "Choose language")
+    push(BOSS, callback="lang:ru")
+    check("логин" in wait_msg(BOSS, "логин")["text"], "bot: rus tilini tanladi — xabarlar ruscha")
     push(BOSS, "boss")
-    wait_msg(BOSS, "Parolni")
+    wait_msg(BOSS, "пароль")
     push(BOSS, "parol123")
-    m = wait_msg(BOSS, "Xush kelibsiz")
+    m = wait_msg(BOSS, "Добро пожаловать")
+    check("👥 Пользователи" in keyboard_texts(m), "rus tilida menyu tugmalari")
+    push(BOSS, callback="lang:uz")
+    m = wait_msg(BOSS, "Til o'zgartirildi")
+    check(users.by_login("boss") and db.query_one("SELECT lang FROM users WHERE login='boss'")[0] == "uz",
+          "tanlangan til akkauntga saqlandi")
     check(BTN_USERS in keyboard_texts(m) and BTN_ADD_USER in keyboard_texts(m), "bosh adminda admin tugmalari bor")
     push(BOSS, BTN_ADD_USER)
     wait_msg(BOSS, "logini")
@@ -268,7 +296,24 @@ def main():
     check(users.by_login("boss").telegram_id is None, "chiqish — Telegram uzildi")
     check(db.query_one("SELECT COUNT(*) FROM audit WHERE source='bot'")[0] >= 8, "bot amallari tarixga yozildi")
     check(db.query_one("SELECT COUNT(*) FROM history_pp WHERE source='bot'")[0] >= 3, "bot jo'natishlari stanok tarixida")
-    bot.stop()
+
+    print("Bitta bot nusxasi (Conflict)")
+    base = f"http://127.0.0.1:{tg.server_port}"
+    bot.stop(wait=True)
+    check(not bot._thread.is_alive(), "stop(wait=True) — eski bot oqimi to'liq to'xtadi")
+    Tg.conflicts = 0
+    bot2 = EmanBot("TEST", db, users, repo, runner, audit, api_base=base, poll_timeout=1)
+    bot2.start()
+    time.sleep(2.5)
+    check(Tg.conflicts == 0, "eski to'xtagach yangi bot ziddiyatsiz ishladi")
+    bot3 = EmanBot("TEST", db, users, repo, runner, audit, api_base=base, poll_timeout=1)
+    bot3.start()                       # ataylab ikkinchi nusxa
+    time.sleep(3)
+    check(Tg.conflicts > 0 and not bot3.last_error, "ikki nusxa — Conflict aniqlandi, qisqa muddatda xato ko'rsatilmaydi")
+    bot3.stop(wait=True)
+    push(BOSS, "/start")
+    check("loginni" in wait_msg(BOSS, "loginni")["text"], "ortiqcha nusxa to'xtagach bot yana javob beryapti")
+    bot2.stop(wait=True)
     print("F4 TESTLARI O'TDI")
 
 

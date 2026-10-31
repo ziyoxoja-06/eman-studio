@@ -4,6 +4,8 @@ Foydalanuvchi login/parol bilan kiradi (admin yaratgan akkaunt), stanok tugmasin
 yozadi → dastur buyurtmani CRM'dan oladi (stanok kategoriya filtri bilan) → stanokda fayl bo'lsa so'raydi →
 stanokka jo'natadi → natijani yozadi. Dastur band bo'lsa ish navbatda kutadi.
 Adminlar: foydalanuvchi qo'shish, parolini yangilash, bloklash. Har kim o'z parolini o'zgartira oladi.
+Til: har foydalanuvchi /start da (keyin "🌐 Til" tugmasi bilan) o'zbek/rus/ingliz tilini tanlaydi —
+matnlar kodda o'zbekcha, `send()` ularni foydalanuvchi tiliga o'giradi, kelgan tugma matni esa o'zbekchaga qaytariladi.
 """
 import re
 import secrets
@@ -15,13 +17,17 @@ import requests
 from core.auth import ROLES, AuthError, User, Users
 from core.db import Database
 from core.history import Audit
+from core.i18n import LANGS, tr
 from core.jobs import Job, JobRunner
 from core.stanoks import StanokRepo
 from modules.stanok_jonatish.engine import output_exists
 
 API = "https://api.telegram.org"
-BTN_QUEUE, BTN_PASSWORD, BTN_USERS, BTN_ADD_USER, BTN_LOGOUT, BTN_CANCEL = (
-    "📋 Navbat", "🔑 Parolim", "👥 Foydalanuvchilar", "➕ Foydalanuvchi qo'shish", "🚪 Chiqish", "❌ Bekor qilish")
+BTN_QUEUE, BTN_PASSWORD, BTN_USERS, BTN_ADD_USER, BTN_LOGOUT, BTN_CANCEL, BTN_LANG = (
+    "📋 Navbat", "🔑 Parolim", "👥 Foydalanuvchilar", "➕ Foydalanuvchi qo'shish", "🚪 Chiqish", "❌ Bekor qilish", "🌐 Til")
+BUTTONS = (BTN_QUEUE, BTN_PASSWORD, BTN_USERS, BTN_ADD_USER, BTN_LOGOUT, BTN_CANCEL, BTN_LANG)
+LANG_BUTTONS = [[{"text": "🇺🇿 O'zbekcha", "callback_data": "lang:uz"}, {"text": "🇷🇺 Русский", "callback_data": "lang:ru"},
+                 {"text": "🇬🇧 English", "callback_data": "lang:en"}]]
 ORDER_RE = re.compile(r"^\d{4,10}$")
 
 
@@ -48,13 +54,15 @@ class TelegramApi:
 
 class EmanBot:
     def __init__(self, token: str, db: Database, users: Users, stanoks: StanokRepo, runner: JobRunner, audit: Audit,
-                 api_base: str = API, log=lambda m: None, poll_timeout: int = 25):
+                 api_base: str = API, log=lambda m: None, poll_timeout: int = 10):
         self.api = TelegramApi(token, api_base)
         self.db, self.users, self.stanoks, self.runner, self.audit = db, users, stanoks, runner, audit
         self.log = log
         self.poll_timeout = poll_timeout
         self.states: dict[int, dict] = {}            # chat_id -> suhbat holati
         self.pending: dict[str, dict] = {}           # ustidan yozish so'rovlari
+        self.chat_lang: dict[int, str] = {}          # chat_id -> til (kirishdan oldin ham)
+        self.lang_chosen: set[int] = set()           # tilni o'zi tanlagan (yoki akkauntida saqlangan) chatlar
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self.username = ""
@@ -71,8 +79,11 @@ class EmanBot:
         self._thread = threading.Thread(target=self._loop, daemon=True, name="EmanBot")
         self._thread.start()
 
-    def stop(self) -> None:
+    def stop(self, wait: bool = False) -> None:
+        """wait=True — joriy getUpdates so'rovi tugab, oqim to'xtaguncha kutadi (ikki nusxa bo'lmasin)."""
         self._stop.set()
+        if wait and self._thread and self._thread is not threading.current_thread():
+            self._thread.join(self.poll_timeout + 10)
 
     @property
     def running(self) -> bool:
@@ -88,9 +99,18 @@ class EmanBot:
                 updates = self.api.call("getUpdates", **params)
                 self.last_error = ""
             except TelegramError as e:
+                if "Conflict" in str(e):
+                    # boshqa nusxa hali so'rov yuboryapti (masalan qayta ishga tushirish paytida) — biroz kutamiz
+                    conflicts = getattr(self, "_conflicts", 0) + 1
+                    self._conflicts = conflicts
+                    self.last_error = ("Bu token bilan boshqa dastur ham ishlayapti — botni boshqa joyda o'chiring"
+                                       if conflicts >= 6 else "")
+                    self._stop.wait(3)
+                    continue
                 self.last_error = str(e)
                 self._stop.wait(5)
                 continue
+            self._conflicts = 0
             for u in updates or []:
                 offset = u["update_id"] + 1
                 try:
@@ -98,13 +118,36 @@ class EmanBot:
                 except Exception as e:   # bitta xabar butun botni to'xtatmasin
                     self.log(f"Bot xatosi: {e}")
 
+    # ---------- til ----------
+    def lang(self, chat_id: int) -> str:
+        if chat_id in self.chat_lang:
+            return self.chat_lang[chat_id]
+        row = self.db.query_one("SELECT lang FROM users WHERE telegram_id=?", (chat_id,)) if self.db else None
+        if row and row["lang"]:
+            self.lang_chosen.add(chat_id)
+        lang = (row["lang"] if row else "") or "uz"
+        self.chat_lang[chat_id] = lang
+        return lang
+
+    def set_lang(self, chat_id: int, lang: str) -> None:
+        self.chat_lang[chat_id] = lang if lang in LANGS else "uz"
+        self.lang_chosen.add(chat_id)
+        if self.db:
+            self.db.execute("UPDATE users SET lang=? WHERE telegram_id=?", (self.chat_lang[chat_id], chat_id))
+
+    def canon(self, chat_id: int, text: str) -> str:
+        """Foydalanuvchi tilidagi tugma matnini o'zbekcha asl nomiga qaytaradi."""
+        lang = self.lang(chat_id)
+        return next((b for b in BUTTONS if tr(b, lang) == text), text)
+
     # ---------- yuborish ----------
     def send(self, chat_id: int, text: str, keyboard=None, inline=None):
-        params = {"chat_id": chat_id, "text": text}
+        lang = self.lang(chat_id)
+        params = {"chat_id": chat_id, "text": tr(text, lang)}
         if inline is not None:
-            params["reply_markup"] = {"inline_keyboard": inline}
+            params["reply_markup"] = {"inline_keyboard": [[dict(b, text=tr(b["text"], lang)) for b in row] for row in inline]}
         elif keyboard is not None:
-            params["reply_markup"] = {"keyboard": keyboard, "resize_keyboard": True}
+            params["reply_markup"] = {"keyboard": [[tr(b, lang) for b in row] for row in keyboard], "resize_keyboard": True}
         try:
             return self.api.call("sendMessage", **params)
         except TelegramError as e:
@@ -122,14 +165,15 @@ class EmanBot:
         rows.append([BTN_QUEUE, BTN_PASSWORD])
         if user.is_admin:
             rows.append([BTN_USERS, BTN_ADD_USER])
-        rows.append([BTN_LOGOUT])
+        rows.append([BTN_LANG, BTN_LOGOUT])
         return rows
 
     def show_menu(self, chat_id: int, user: User, text: str = None):
         self.states.pop(chat_id, None)
         names = [s.name for s in self.stanoks.list(only_active=True) if s.pp_machine]
         hint = "Stanokni tanlang — so'ng buyurtma ID sini yozasiz." if names else "Hali stanok sozlanmagan (desktop dastur → Stanoklar)."
-        self.send(chat_id, text or f"👋 {user.display} ({user.role_title})\n{hint}", keyboard=self.menu(user))
+        self.send(chat_id, text or f"👋 {user.display} ({tr(user.role_title, self.lang(chat_id))})\n{tr(hint, self.lang(chat_id))}",
+                  keyboard=self.menu(user))
 
     # ---------- qabul qilish ----------
     def handle(self, update: dict):
@@ -142,6 +186,8 @@ class EmanBot:
         chat_id, tg_id, text = chat["id"], msg["from"]["id"], msg["text"].strip()
         user = self.users.by_telegram(tg_id)
         state = self.states.get(chat_id, {})
+        if state.get("step") not in ("password", "own_old", "own_new", "set_pw", "add_pw", "add_login", "add_name"):
+            text = self.canon(chat_id, text)
 
         if user is None:
             return self._login_flow(chat_id, tg_id, msg, text, state)
@@ -152,6 +198,8 @@ class EmanBot:
             return self._continue(chat_id, user, msg, text, state)
         if text == BTN_QUEUE:
             return self._queue_info(chat_id)
+        if text == BTN_LANG:
+            return self.send(chat_id, "🌐 Tilni tanlang:", inline=LANG_BUTTONS)
         if text == BTN_PASSWORD:
             self.states[chat_id] = {"step": "own_old"}
             return self.send(chat_id, "🔑 Joriy parolingizni yozing:", keyboard=[[BTN_CANCEL]])
@@ -174,17 +222,25 @@ class EmanBot:
         if state.get("step") == "password":
             self._delete(chat_id, msg["message_id"])          # parol chatda qolmasin
             try:
-                user = self.users.authenticate(state["login"], text)
+                # telefon klaviaturasi birinchi harfni avtomatik katta qiladi — shu variant ham tekshiriladi
+                alt = (text[0].lower() + text[1:],) if text[:1].isupper() else ()
+                user = self.users.authenticate(state["login"], text, alternatives=alt)
             except AuthError as e:
-                self.states[chat_id] = {"step": "login"}
-                return self.send(chat_id, f"❌ {e}\nLoginni qayta yozing:")
+                self.states[chat_id] = {"step": "login", "lang_chosen": True}
+                return self.send(chat_id, f"❌ {tr(str(e), self.lang(chat_id))}\n{tr('Loginni qayta yozing:', self.lang(chat_id))}")
             self.users.bind_telegram(user, tg_id)
+            if chat_id in self.lang_chosen:
+                self.set_lang(chat_id, self.lang(chat_id))   # tanlangan til akkauntga saqlanadi
             self.audit.log("Botga kirildi", f"{user.login} (Telegram {tg_id})", source="bot", user=user.login)
             return self.show_menu(chat_id, self.users.get(user.id), f"✅ Xush kelibsiz, {user.display}!")
         if state.get("step") == "login" and text != "/start":
             self.states[chat_id] = {"step": "password", "login": text}
-            return self.send(chat_id, "🔒 Parolni yozing (xabar darhol o'chiriladi):")
-        self.states[chat_id] = {"step": "login"}
+            return self.send(chat_id, "🔒 Parolni yozing (xabar darhol o'chiriladi).\n"
+                                      "Telefon birinchi harfni avtomatik katta qilmasligiga e'tibor bering.")
+        if text == "/start" and chat_id not in self.lang_chosen:
+            self.states[chat_id] = {"step": "choose_lang"}
+            return self.send(chat_id, "🌐 Tilni tanlang / Выберите язык / Choose language:", inline=LANG_BUTTONS)
+        self.states[chat_id] = {"step": "login", "lang_chosen": True}
         self.send(chat_id, "Eman Studio boti.\nKirish uchun admin bergan loginni yozing:", keyboard=[])
 
     def _continue(self, chat_id, user: User, msg, text, state):
@@ -208,7 +264,7 @@ class EmanBot:
                 self.users.change_password(user, text, user, state["old"])
             except AuthError as e:
                 self.states.pop(chat_id, None)
-                return self.show_menu(chat_id, user, f"❌ {e}")
+                return self.show_menu(chat_id, user, f"❌ {tr(str(e), self.lang(chat_id))}")
             self.audit.log("Parol o'zgartirildi", "o'z paroli (bot)", source="bot", user=user.login)
             return self.show_menu(chat_id, user, "✅ Parolingiz o'zgartirildi.")
         if step == "set_pw":
@@ -216,7 +272,7 @@ class EmanBot:
             try:
                 self.users.change_password(target, text, user)
             except AuthError as e:
-                return self.show_menu(chat_id, user, f"❌ {e}")
+                return self.show_menu(chat_id, user, f"❌ {tr(str(e), self.lang(chat_id))}")
             self.audit.log("Parol o'zgartirildi", f"{target.login} paroli (bot)", source="bot", user=user.login)
             return self.show_menu(chat_id, user, f"✅ {target.login} paroli yangilandi.")
         if step == "add_login":
@@ -233,7 +289,7 @@ class EmanBot:
             try:
                 u = self.users.create(state["login"], text, state.get("role", "user"), state.get("name", ""), actor=user)
             except AuthError as e:
-                return self.show_menu(chat_id, user, f"❌ {e}")
+                return self.show_menu(chat_id, user, f"❌ {tr(str(e), self.lang(chat_id))}")
             self.audit.log("Foydalanuvchi qo'shildi", f"{u.login} ({u.role_title}) — bot orqali", source="bot", user=user.login)
             return self.show_menu(chat_id, user, f"✅ {u.login} ({u.role_title}) yaratildi.\n"
                                                  f"U botga shu login va parol bilan kiradi.")
@@ -304,10 +360,17 @@ class EmanBot:
             self.api.call("answerCallbackQuery", callback_query_id=cq["id"])
         except TelegramError:
             pass
+        kind, _, rest = data.partition(":")
+        if kind == "lang":
+            self.set_lang(chat_id, rest)
+            user = self.users.by_telegram(tg_id)
+            if user:
+                return self.show_menu(chat_id, user, "✅ Til o'zgartirildi.")
+            self.states[chat_id] = {"step": "login", "lang_chosen": True}
+            return self.send(chat_id, "Eman Studio boti.\nKirish uchun admin bergan loginni yozing:", keyboard=[])
         user = self.users.by_telegram(tg_id)
         if user is None:
             return self.send(chat_id, "Avval /start orqali kiring.")
-        kind, _, rest = data.partition(":")
         if kind == "ow":
             token, _, answer = rest.partition(":")
             p = self.pending.pop(token, None)
@@ -332,7 +395,7 @@ class EmanBot:
             try:
                 self.users.set_active(target, not target.active, user)
             except AuthError as e:
-                return self.send(chat_id, f"❌ {e}")
+                return self.send(chat_id, f"❌ {tr(str(e), self.lang(chat_id))}")
             self.audit.log("Foydalanuvchi ochildi" if not target.active else "Foydalanuvchi bloklandi",
                            f"{target.login} (bot)", source="bot", user=user.login)
             return self._users_list(chat_id, user)

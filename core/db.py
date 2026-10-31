@@ -5,7 +5,7 @@ import threading
 
 from core.paths import DB_PATH
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 5
 
 _SCHEMA_V1 = """
 CREATE TABLE settings(
@@ -99,7 +99,18 @@ ALTER TABLE history_crm ADD COLUMN paths TEXT NOT NULL DEFAULT '';
 CREATE INDEX ix_history_pp_stanok_order ON history_pp(stanok, order_id);
 """
 
-_MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3}
+# v4: tarixda buyruq bergan foydalanuvchi
+_SCHEMA_V4 = """
+ALTER TABLE history_crm ADD COLUMN user TEXT NOT NULL DEFAULT '';
+ALTER TABLE history_pp ADD COLUMN user TEXT NOT NULL DEFAULT '';
+"""
+
+# v5: foydalanuvchining Telegram bot tili
+_SCHEMA_V5 = """
+ALTER TABLE users ADD COLUMN lang TEXT NOT NULL DEFAULT '';
+"""
+
+_MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SCHEMA_V5}
 
 
 class Database:

@@ -79,7 +79,7 @@ def skip_reason(order: Order, st: Stanok) -> str:
 class CrmYuklash:
     def __init__(self, username: str, password: str, max_pages: int = 3, db: Database | None = None,
                  log=print, on_result=None, should_stop=lambda: False, source: str = "manual",
-                 job_id: int | None = None):
+                 job_id: int | None = None, user: str = ""):
         self.username, self.password, self.max_pages = username, password, max_pages
         self.db = db
         self.log = log
@@ -87,6 +87,7 @@ class CrmYuklash:
         self.should_stop = should_stop
         self.source = source
         self.job_id = job_id
+        self.user = user
         self.client = CrmClient()
 
     def run(self, stanoks: list[Stanok], dry_run: bool = False) -> list[StanokReport]:
@@ -199,9 +200,9 @@ class CrmYuklash:
         self.on_result(res)
         # tarixga faqat haqiqiy natijalar yoziladi (tekshiruv va "bor/o'tkazildi" shovqin bo'lmasin)
         if self.db and not dry_run and res.status in ("yuklandi", "fayl yo'q", "xato"):
-            self.db.execute("INSERT INTO history_crm(job_id, source, stanok, order_id, status, detail, paths) "
-                            "VALUES(?, ?, ?, ?, ?, ?, ?)",
-                            (self.job_id, self.source, res.stanok, res.order_id, res.status, res.detail,
+            self.db.execute("INSERT INTO history_crm(job_id, source, user, stanok, order_id, status, detail, paths) "
+                            "VALUES(?, ?, ?, ?, ?, ?, ?, ?)",
+                            (self.job_id, self.source, self.user, res.stanok, res.order_id, res.status, res.detail,
                              "\n".join(res.paths)))
 
     def _process(self, st: Stanok, oid: str) -> tuple[OrderResult, list[str]]:

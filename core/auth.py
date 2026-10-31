@@ -101,13 +101,13 @@ class Users:
         return self.db.query_one("SELECT 1 FROM users WHERE role='owner'") is not None
 
     # ---------- kirish ----------
-    def authenticate(self, login: str, password: str) -> User:
+    def authenticate(self, login: str, password: str, alternatives: tuple[str, ...] = ()) -> User:
         key = login.strip().lower()
         fails, until = self._fails.get(key, (0, 0.0))
         if until > time.time():
             raise AuthError(f"Juda ko'p xato urinish. {int(until - time.time()) + 1} soniyadan so'ng qayta urinib ko'ring")
         row = self.db.query_one("SELECT * FROM users WHERE login=?", (login.strip(),))
-        if not row or not verify_password(password, row["pw_hash"]):
+        if not row or not any(verify_password(p, row["pw_hash"]) for p in (password, *alternatives)):
             fails += 1
             self._fails[key] = (0, time.time() + LOGIN_LOCK_SEC) if fails >= MAX_LOGIN_FAILS else (fails, 0.0)
             raise AuthError("Login yoki parol noto'g'ri")

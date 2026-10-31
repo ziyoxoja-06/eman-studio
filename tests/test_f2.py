@@ -97,9 +97,21 @@ def test_engine(db):
     check(rep2.results[0].status == "mavjud", "ustidan yozish o'chiq — qayta yozilmadi")
     rep3 = eng.run(st, files[:1], overwrite=True)
     check(rep3.results[0].status == "jo'natildi", "ustidan yozish yoqiq — qayta yozildi")
+    notes = []
+    eng_n = pp_mod.StanokJonatish("http://x", root, db=db, log=logs.append, cdp_factory=lambda: FakeCdp(),
+                                  notifier=lambda t, b: notes.append((t, b)), user="ali")
+    bad_files = [make_project(root, r"2026\Октябрь\30\421010.project", products=("Pod TV", "Kuxnya_1")),
+                 make_project(root, r"2026\Октябрь\30\421011.project", products=("SHKOF.2",))]
+    rb = eng_n.run(st, bad_files)
+    check(all(r.status == "xato" and "Izdeliya nomi xato" in r.detail for r in rb.results), "izdeliya nomi xato — stanokka yuborilmadi")
+    check(not os.path.exists(os.path.join(out, "421010")), "xato izdeliyali fayl GibLab'ga ochilmadi ham")
+    check(len(notes) == 2 and "Pod TV" in notes[0][1], "kompyuterga bildirishnoma yuborildi")
+    good = make_project(root, r"2026\Октябрь\30\421012.project", products=("Изделие1", "shkaf_2tali"))
+    check(eng_n.run(st, [good]).results[0].status == "jo'natildi", "kirill harfli va _ li nomlar o'tadi")
+    check(db.query_one("SELECT user FROM history_pp WHERE order_id='421012'")[0] == "ali", "tarixga kim buyurgani yozildi")
     outside = eng.run(st, [os.path.join(TMP, "boshqa.project")])
     check(outside.results[0].status == "xato", "GibLab papkasidan tashqaridagi fayl rad etildi")
-    check(db.query_one("SELECT COUNT(*) FROM history_pp")[0] == len(rep.results) + 3, "har natija tarixga yozildi")
+    check(db.query_one("SELECT COUNT(*) FROM history_pp")[0] == len(rep.results) + 6, "har natija tarixga yozildi")
 
 
 class FakeCrm(BaseHTTPRequestHandler):
@@ -127,7 +139,7 @@ class FakeCrm(BaseHTTPRequestHandler):
         if p.startswith("/orders/view"):
             oid = p.split("id=")[1]
             return self._send(f'<a href="/uploads/{oid}.project">{oid}.project</a>')
-        return self._send(b"P")
+        return self._send(b'<?xml version="1.0" encoding="UTF-8"?><project><good typeId="product" id="1" name="Kuxnya_1"/></project>')
 
     def do_POST(self):
         self.rfile.read(int(self.headers["Content-Length"]))

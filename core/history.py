@@ -5,7 +5,6 @@ from datetime import date, timedelta
 
 from core.db import Database
 
-PERIODS = {"Bugun": 0, "7 kun": 7, "30 kun": 30, "Hammasi": None}
 
 
 @dataclass
@@ -17,19 +16,23 @@ class HistoryKind:
 
 
 KINDS = {
-    "crm": HistoryKind("history_crm", [("ts", "Vaqt", 150), ("stanok", "Stanok", 130), ("order_id", "Buyurtma ID", 100),
-                                       ("status", "Holat", 100), ("source", "Kim/qayerdan", 100), ("detail", "Fayl / tafsilot", 380)],
-                       ("order_id", "detail")),
-    "pp": HistoryKind("history_pp", [("ts", "Vaqt", 150), ("stanok", "Stanok", 130), ("order_id", "Buyurtma ID", 100),
-                                     ("status", "Holat", 100), ("files", "Fayllar", 70), ("seconds", "Soniya", 70),
-                                     ("source", "Kim/qayerdan", 100), ("detail", "Tafsilot", 300)],
-                      ("order_id", "detail")),
-    "audit": HistoryKind("audit", [("ts", "Vaqt", 150), ("user", "Foydalanuvchi", 110), ("source", "Qayerdan", 90),
-                                   ("action", "Amal", 200), ("detail", "Tafsilot", 440)],
+    "crm": HistoryKind("history_crm", [("n", "№", 50), ("ts", "Vaqt", 140), ("stanok", "Stanok", 120),
+                                       ("order_id", "Buyurtma ID", 110), ("status", "Holat", 110), ("user", "Kim buyurdi", 110),
+                                       ("source", "Qayerdan", 100), ("detail", "Fayl / tafsilot", 330)],
+                       ("order_id", "detail", "user")),
+    "pp": HistoryKind("history_pp", [("n", "№", 50), ("ts", "Vaqt", 140), ("stanok", "Stanok", 120),
+                                     ("order_id", "Buyurtma ID", 110), ("status", "Holat", 110), ("user", "Kim buyurdi", 110),
+                                     ("source", "Qayerdan", 100), ("files", "Fayllar", 65), ("seconds", "Soniya", 65),
+                                     ("detail", "Tafsilot", 260)],
+                      ("order_id", "detail", "user")),
+    "audit": HistoryKind("audit", [("n", "№", 50), ("ts", "Vaqt", 140), ("user", "Foydalanuvchi", 110),
+                                   ("source", "Qayerdan", 90), ("action", "Amal", 200), ("detail", "Tafsilot", 420)],
                          ("action", "detail", "user"), has_stanok=False),
 }
 
 SOURCE_LABELS = {"manual": "Qo'lda", "auto": "Avto", "bot": "Telegram bot", "system": "Tizim"}
+STATUS_TITLES = {"yuklandi": "Yuklandi", "fayl yo'q": ".project yo'q", "xato": "Xato", "jo'natildi": "✔ Jo'natildi",
+                 "diqqat": "Diqqat", "o'tkazildi": "O'tkazildi", "mavjud": "Stanokda bor", "bor": "Mavjud"}
 
 
 class Audit:
@@ -47,14 +50,17 @@ class Audit:
             pass
 
 
-def query(db: Database, kind: str, period: str = "7 kun", stanok: str = "", status: str = "",
-          text: str = "", limit: int = 5000) -> list[dict]:
+def query(db: Database, kind: str, date_from: date | None = None, date_to: date | None = None, stanok: str = "",
+          status: str = "", text: str = "", limit: int = 5000) -> list[dict]:
+    """date_from/date_to — kalendardan tanlangan oraliq (ikkalasi ham kiradi); None — chegara yo'q."""
     k = KINDS[kind]
     where, params = [], []
-    days = PERIODS.get(period)
-    if days is not None:
+    if date_from:
         where.append("ts >= ?")
-        params.append((date.today() - timedelta(days=days)).isoformat())
+        params.append(date_from.isoformat())
+    if date_to:
+        where.append("ts < ?")
+        params.append((date_to + timedelta(days=1)).isoformat())
     if stanok and k.has_stanok:
         where.append("stanok = ?")
         params.append(stanok)
@@ -65,7 +71,10 @@ def query(db: Database, kind: str, period: str = "7 kun", stanok: str = "", stat
         where.append("(" + " OR ".join(f"{c} LIKE ?" for c in k.search_cols) + ")")
         params.extend([f"%{text}%"] * len(k.search_cols))
     sql = f"SELECT * FROM {k.table}" + (" WHERE " + " AND ".join(where) if where else "") + " ORDER BY id DESC LIMIT ?"
-    return [dict(r) for r in db.query(sql, (*params, limit))]
+    rows = [dict(r) for r in db.query(sql, (*params, limit))]
+    for i, r in enumerate(rows, 1):   # tartib raqami: eng yangisi — 1
+        r["n"] = i
+    return rows
 
 
 def distinct(db: Database, kind: str, column: str) -> list[str]:
@@ -87,6 +96,34 @@ def display(column: str, value) -> str:
         return ""
     if column == "source":
         return SOURCE_LABELS.get(value, value)
+    if column == "user" and not value:
+        return "—"
+    if column == "status":
+        return STATUS_TITLES.get(value, value)
     if column == "seconds" and isinstance(value, float):
         return f"{value:.1f}"
     return str(value)
+
+
+def today_summary(db: Database, day: date | None = None) -> list[dict]:
+    """Kun bo'yicha har stanok: stanokka tashlangan va CRM'dan yuklangan UNIKAL buyurtmalar
+    (bitta buyurtma qayta-qayta tashlansa ham bir marta sanaladi), xatolar va oxirgi tashlash vaqti."""
+    d = (day or date.today()).isoformat()
+    rows: dict[str, dict] = {}
+
+    def row(stanok):
+        return rows.setdefault(stanok, {"stanok": stanok, "sent": 0, "crm": 0, "errors": 0, "last": ""})
+
+    for r in db.query("SELECT stanok, COUNT(DISTINCT order_id) n, MAX(ts) last FROM history_pp "
+                      "WHERE substr(ts, 1, 10)=? AND status='jo''natildi' GROUP BY stanok", (d,)):
+        row(r["stanok"]).update(sent=r["n"], last=r["last"][11:16])
+    for r in db.query("SELECT stanok, COUNT(DISTINCT order_id) n FROM history_crm "
+                      "WHERE substr(ts, 1, 10)=? AND status='yuklandi' GROUP BY stanok", (d,)):
+        row(r["stanok"])["crm"] = r["n"]
+    # xato: bugun xato bergan va keyin muvaffaqiyatli tashlanmagan buyurtmalar
+    for r in db.query("SELECT stanok, COUNT(DISTINCT order_id) n FROM history_pp e WHERE substr(ts, 1, 10)=? "
+                      "AND status IN ('xato', 'diqqat') AND NOT EXISTS (SELECT 1 FROM history_pp o WHERE "
+                      "o.stanok=e.stanok AND o.order_id=e.order_id AND o.status='jo''natildi' AND substr(o.ts, 1, 10)=?) "
+                      "GROUP BY stanok", (d, d)):
+        row(r["stanok"])["errors"] = r["n"]
+    return sorted(rows.values(), key=lambda x: (-x["sent"], x["stanok"]))

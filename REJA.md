@@ -146,3 +146,43 @@ Yo'q — reja to'liq. Kod faqat "boshla" buyrug'idan keyin, F1 bosqichidan.
 - Buyurtma oqimi: navbatga `order` ishi (CRM'da `OrderSearch[id]` filtri, zaxira — sahifalar bo'yicha qidiruv;
   kategoriya tekshiriladi, status — yo'q) → stanokda fayl bo'lsa inline "Ha/Yo'q" (javob kutilganda navbat band emas)
   → `pp` ishi → natija xabari. Token sozlamalarda base64 bilan saqlanadi.
+
+## 16. v1.1 (2026-10-31)
+- Boshqaruv → **"Bugungi"**: har stanok bo'yicha bugun tashlangan UNIKAL buyurtmalar (qayta tashlash sanalmaydi),
+  CRM'dan yuklanganlar, keyin tashlanmagan xatolar, oxirgi tashlash vaqti; JAMI qatori.
+- Tarix: № tartib raqami, "Kim buyurdi" ustuni (`history_*.user`, baza v4), kalendar (dan–gacha, `tkcalendar`), "Bugun"/"Hammasi".
+- Izdeliya tekshiruvi: `.project` dagi `<good typeId="product" name>` faqat `\w+` (harf, raqam, _) bo'lishi shart;
+  aks holda fayl GibLab'ga ochilmaydi, "xato" yoziladi va Windows bildirishnomasi chiqadi (`core/notify.py`).
+
+## 17. EmanStudioPro (rejalashtirilmoqda — kod "boshla"dan keyin)
+Eman Studio nusxasi `D:\document\eman_studio_pro` da. Admin bir marta o'rnatadi, foydalanuvchilarni yaratadi va
+**klon** chiqaradi — oddiy foydalanuvchilar uchun boshqa kompyuterlarga:
+- klonda Foydalanuvchilar bo'limi yashirin, bot tokenini o'zgartirib bo'lmaydi (faqat ulanishni tekshirish);
+- foydalanuvchilar hamma kompyuterda bir xil.
+Muhim cheklov: bitta bot tokeni bilan faqat BITTA kompyuter xabar o'qiy oladi (aks holda "Conflict").
+
+### Qarorlar (2026-10-31)
+1. **Foydalanuvchilar:** klon ichiga klon paytidagi foydalanuvchilar shifrlab joylanadi (internetsiz). Admin yangi
+   foydalanuvchi qo'shsa — yangi klon yoki "yangilash fayli" beriladi.
+2. **Bot:** faqat admin kompyuteri xabar o'qiydi; klonlarda bot o'qimaydi, faqat ulanishni tekshiradi (getMe).
+3. **Klonda qulf:** Foydalanuvchilar bo'limi yashirin, bot tokeni o'zgarmaydi, **Stanoklar bo'limi** tahrirlanmaydi
+   (admin sozlagandek). CRM va GibLab sozlamalarini klonda o'zgartirish mumkin.
+4. **3 til: o'zbek, rus, ingliz** — butun interfeys va Telegram bot. Til yon menyuda tanlanadi (UZ/RU/EN, eslab qolinadi);
+   botda har foydalanuvchi /start da tilni tanlaydi (keyin menyudan o'zgartiradi). Avval Eman Studio'ga qo'shiladi,
+   so'ng EmanStudioPro shundan nusxalanadi — ikkalasi ham 3 tilli bo'ladi.
+
+### Bosqichlar
+| # | Ish |
+|---|-----|
+| P1 ✅ | Eman Studio'ga 3 til (`core/i18n.py`, barcha oyna, bot, qo'llanma) + testlar |
+| P2 ✅ | `eman_studio_pro` nusxasi, "klon" rejimi (bayroq + shifrlangan foydalanuvchilar/sozlamalar paketi) |
+| P3 ✅ | Admin: "Klon yaratish" (papka: exe + shifrlangan klon fayli), klon cheklovlari, bot faqat adminda |
+| P4 ✅ | Testlar, exe, qo'llanma, zaxira, GitHub (`eman-studio-pro`, private) |
+
+## 18. v1.2 (2026-10-31): UI, 3 til, Pro
+- UI: chiroyli sana tanlagich (tugma + kalendar oynasi), tarixda to'liq ma'lumot oynasi, holatlar nomi, ikki qatorli filtr;
+  Boshqaruvda "Hammasi/Hech biri", "Tozalash", bo'sh holat matni; Stanoklarda "⧉ Nusxa"; Sozlamalarda CRM/GibLab/bot
+  "Ulanishni tekshirish"; parol maydonida 👁; Ctrl+L — ekranni bloklash; Foydalanuvchilarda tugmalar holatga qarab.
+- 3 til: `core/i18n.py` (`_()`, `tr()`, andozalar + ichma-ich tarjima), lug'at `core/i18n_data.py`; bazada matnlar o'zbekcha,
+  ko'rsatishda o'giriladi. Bot: har foydalanuvchi tili (`users.lang`, baza v5). Test: `tests/test_i18n.py` (+ `tools/collect_strings.py`).
+- Eman Studio Pro: `D:\document\eman_studio_pro`, klon `core/clone.py` (AES-GCM paket `klon.esc`), test `tests/test_clone.py`.

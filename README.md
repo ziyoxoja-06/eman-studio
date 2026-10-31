@@ -4,6 +4,7 @@
 Telegram bot bilan. Muallif: **ziyoxoja-06**. Barcha huquqlar himoyalangan.
 
 ## Imkoniyatlar
+- **3 til:** o'zbek, rus, ingliz — butun dastur va Telegram bot (`core/i18n.py`, lug'at `core/i18n_data.py`).
 - **Stanok profillari** — har stanokka: CRM papkalari va filtrlari (status, kategoriya, fayl nomi), GibLab stanok nomi, natija papkasi.
 - **Zanjir:** CRM'dan yuklash → GibLab postprotsessori orqali stanokka jo'natish. Qo'lda (har modul alohida) yoki avto (oraliq bilan; 0 — bir marta).
 - **Navbat:** qo'lda, avto va bot buyruqlari ketma-ket bajariladi.

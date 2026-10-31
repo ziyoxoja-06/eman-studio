@@ -13,7 +13,9 @@ from dataclasses import dataclass, field
 
 from core.db import Database
 from core.stanoks import Stanok, is_inside
+from core.notify import notify
 from modules.stanok_jonatish import js_steps as JS
+from modules.stanok_jonatish.izdeliya import IzdeliyaError, describe, invalid_names
 from modules.stanok_jonatish.cdp import Cdp, CdpError
 
 SUCCESS_TEXT = "созданы успешно"
@@ -139,7 +141,8 @@ class OutputWatcher:
 class StanokJonatish:
     def __init__(self, giblab_url: str, projects_root: str, db: Database | None = None, show_browser: bool = False,
                  timeout_sec: int = 90, log=print, on_result=None, should_stop=lambda: False,
-                 source: str = "manual", job_id: int | None = None, cdp_factory=None):
+                 source: str = "manual", job_id: int | None = None, cdp_factory=None, user: str = "",
+                 notifier=notify):
         self.url = giblab_url.rstrip("/")
         self.root = projects_root
         self.db = db
@@ -150,6 +153,8 @@ class StanokJonatish:
         self.should_stop = should_stop
         self.source = source
         self.job_id = job_id
+        self.user = user
+        self.notifier = notifier
         self.cdp_factory = cdp_factory or (lambda: Cdp(log=log))
 
     # ---------- asosiy ----------
@@ -164,6 +169,7 @@ class StanokJonatish:
         for f in bad:
             self._emit(rep, PpResult(stanok.name, order_id_of(f), "xato", "Fayl GibLab loyihalar papkasidan tashqarida", file=f), dry_run)
         files = [f for f in files if f not in bad]
+        files = [f for f in files if self._izdeliya_ok(rep, stanok, f, dry_run)]
         if not files:
             return rep
 
@@ -185,6 +191,24 @@ class StanokJonatish:
         self.log(f"✔ {stanok.name}: jo'natildi {rep.sent}, diqqat {rep.warn}, xato {rep.errors}, o'tkazildi {rep.skipped}")
         return rep
 
+    def _izdeliya_ok(self, rep: PpReport, st: Stanok, path: str, dry_run: bool) -> bool:
+        """Izdeliya nomlari qoidaga mos bo'lmasa fayl stanokka yuborilmaydi va kompyuterga bildirishnoma chiqadi."""
+        oid = order_id_of(path)
+        try:
+            bad = invalid_names(path)
+        except IzdeliyaError as e:
+            self._emit(rep, PpResult(st.name, oid, "xato", str(e), file=path), dry_run)
+            return False
+        if not bad:
+            return True
+        detail = describe(bad)
+        self.log(f"{oid}: {detail}")
+        self._emit(rep, PpResult(st.name, oid, "xato", detail, file=path), dry_run)
+        if not dry_run:
+            self.notifier(f"Eman Studio — izdeliya xatosi (#{oid})",
+                          f"{st.name}: {', '.join(bad[:3])} — nomda faqat harf, raqam va _ bo'lsin. Stanokka yuborilmadi.")
+        return False
+
     def _emit(self, rep: PpReport, r: PpResult, dry_run: bool):
         rep.results.append(r)
         if r.status == "jo'natildi":
@@ -197,9 +221,9 @@ class StanokJonatish:
             rep.skipped += 1
         self.on_result(r)
         if self.db and not dry_run:
-            self.db.execute("INSERT INTO history_pp(job_id, source, stanok, order_id, status, files, seconds, detail) "
-                            "VALUES(?, ?, ?, ?, ?, ?, ?, ?)",
-                            (self.job_id, self.source, r.stanok, r.order_id, r.status, r.files, r.seconds,
+            self.db.execute("INSERT INTO history_pp(job_id, source, user, stanok, order_id, status, files, seconds, detail) "
+                            "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                            (self.job_id, self.source, self.user, r.stanok, r.order_id, r.status, r.files, r.seconds,
                              f"{os.path.basename(r.file)} — {r.detail}" if r.file else r.detail))
 
     def _one(self, cdp: Cdp, st: Stanok, path: str, overwrite: bool, dry_run: bool) -> PpResult:

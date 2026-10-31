@@ -68,8 +68,11 @@ class FakeCdp:
         raise AssertionError("kutilmagan JS: " + body[:60])
 
 
-def make_project(root, rel):
+def make_project(root, rel, products=("Kuxnya_1",)):
+    """GibLab .project ko'rinishidagi kichik XML (izdeliya nomlari bilan)."""
     p = os.path.join(root, rel)
     os.makedirs(os.path.dirname(p), exist_ok=True)
-    open(p, "w").close()
+    goods = "".join(f'<good typeId="product" id="{i}" name="{n}"/>' for i, n in enumerate(products, 1))
+    with open(p, "w", encoding="utf-8") as f:
+        f.write(f'<?xml version="1.0" encoding="UTF-8"?><project name="test">{goods}</project>')
     return p
